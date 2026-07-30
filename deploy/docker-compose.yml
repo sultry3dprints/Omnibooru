@@ -1,0 +1,44 @@
+# Omnibooru — app + caching reverse proxy on one host.
+#
+# nginx exists for one reason: it holds a disk cache in front of /api/media and
+# /_next/image. Those two routes are ~99% of the bytes this app moves, and both
+# are immutable per URL, so a warm cache turns most requests into a local disk
+# read instead of a round trip to the booru CDN. See DEPLOY.md.
+
+services:
+  app:
+    build: ..
+    restart: unless-stopped
+    env_file: ../.env.local
+    environment:
+      NODE_ENV: production
+      # At scale, let every visitor bring their own API key: one shared key
+      # across 100k users/day gets rate limited or banned.
+      BOORU_PREFER_CLIENT_KEYS: '1'
+      # Survive restarts. A cold cache after every deploy means a burst of
+      # upstream requests at exactly the moment you are least watching — that is
+      # how rate-limit bans are earned.
+      BOORU_CACHE_FILE: /data/answers.json
+    volumes:
+      - answer-cache:/data
+    expose:
+      - '3000'
+    # Node's default heap is fine; the image optimiser is the memory hog.
+    mem_limit: 1g
+
+  proxy:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    depends_on: [app]
+    ports:
+      - '80:80'
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - media-cache:/var/cache/nginx/media
+    # The cache is the point — give it real disk.
+    tmpfs:
+      - /tmp
+
+volumes:
+  media-cache:
+  answer-cache:
