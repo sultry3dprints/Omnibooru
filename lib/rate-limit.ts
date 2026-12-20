@@ -109,11 +109,14 @@ const RATES: Partial<Record<BooruId, [rate: number, burst: number]>> = {
 const DEFAULT_RATE: [number, number] = [3, 6]
 
 const store = globalThis as typeof globalThis & {
-  __omniBuckets?: Map<string, TokenBucket>
-  __omniClients?: Map<string, number[]>
+  __all34Buckets?: Map<string, TokenBucket>
+  __all34Clients?: Map<string, number[]>
+  __all34Bytes?: Map<string, { bytes: number; since: number }>
+  __all34Breakers?: Map<string, Breaker>
+  __all34Slots?: Map<string, number>
 }
 
-const buckets: Map<string, TokenBucket> = (store.__omniBuckets ??= new Map<string, TokenBucket>())
+const buckets: Map<string, TokenBucket> = (store.__all34Buckets ??= new Map<string, TokenBucket>())
 
 function bucketFor(booru: BooruId): TokenBucket {
   let bucket = buckets.get(booru)
@@ -138,7 +141,7 @@ export function outboundQueues(): Record<string, number> {
 
 /* ── inbound: sliding window per client ──────────────────────────────────── */
 
-const clients: Map<string, number[]> = (store.__omniClients ??= new Map<string, number[]>())
+const clients: Map<string, number[]> = (store.__all34Clients ??= new Map<string, number[]>())
 let lastSweep = Date.now()
 
 export interface Verdict {
@@ -183,4 +186,203 @@ export function allow(key: string, limit: number, windowMs: number): Verdict {
 export function clientKey(headers: Headers): string {
   const forwarded = headers.get('x-forwarded-for')?.split(',')[0]?.trim()
   return forwarded || headers.get('x-real-ip') || headers.get('cf-connecting-ip') || 'local'
+}
+
+/* ── byte budget ────────────────────────────────────────────────────── */
+
+/**
+ * Counting requests is the wrong unit for media.
+ *
+ * A 600-request-per-minute ceiling sounds strict until one of those requests is
+ * a 50 MB video: the same allowance is then 30 GB a minute from a single
+ * address. What actually costs money is bytes, so bytes are what is counted.
+ *
+ * Charged *after* the body has streamed, because the size is not known up front
+ * for a chunked response — so a client can always overshoot by one file, and the
+ * next request is the one refused. That is the right trade: refusing mid-stream
+ * would corrupt a download that was already half sent.
+ */
+const ledger = (store.__all34Bytes ??= new Map<string, { bytes: number; since: number }>())
+
+const BYTE_WINDOW = 60_000
+
+/** Add to a client's tally. Called once a response body has finished. */
+export function chargeBytes(key: string, bytes: number) {
+  const now = Date.now()
+  const entry = ledger.get(key)
+  if (!entry || now - entry.since > BYTE_WINDOW) {
+    ledger.set(key, { bytes, since: now })
+    return
+  }
+  entry.bytes += bytes
+}
+
+/** True when this client has already had its allowance this minute. */
+export function overBudget(key: string, limitBytes: number): boolean {
+  const entry = ledger.get(key)
+  if (!entry) return false
+  if (Date.now() - entry.since > BYTE_WINDOW) {
+    ledger.delete(key)
+    return false
+  }
+  return entry.bytes >= limitBytes
+}
+
+/* ── concurrency slots ──────────────────────────────────────────────── */
+
+/**
+ * A cap on *simultaneous* proxied streams, which the rate limit does not give
+ * you: a hundred paused videos are a hundred open sockets and a hundred buffers,
+ * all opened within the allowance and all still held a minute later. This is the
+ * limit that keeps memory flat under a traffic spike.
+ */
+const slots = (store.__all34Slots ??= new Map<string, number>())
+const slotWaiters = new Map<string, (() => void)[]>()
+
+export function takeSlot(key: string, max: number): boolean {
+  const used = slots.get(key) ?? 0
+  if (used >= max) return false
+  slots.set(key, used + 1)
+  return true
+}
+
+/**
+ * Wait for a slot instead of refusing. An infinite-scroll page asks for 40
+ * images at once over HTTP/2; refusing everything past the cap turns a full page
+ * into 429s, and the card's fallback retries straight into the same wall. A
+ * short queue just lets them arrive a moment later. Resolves false only when the
+ * wait times out.
+ */
+export function waitForSlot(key: string, max: number, timeoutMs: number): Promise<boolean> {
+  if (takeSlot(key, max)) return Promise.resolve(true)
+
+  return new Promise<boolean>((resolve) => {
+    const queue = slotWaiters.get(key) ?? []
+    let done = false
+
+    const wake = () => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      // The releaser hands its slot straight over, so the count is unchanged.
+      resolve(true)
+    }
+
+    const timer = setTimeout(() => {
+      if (done) return
+      done = true
+      const list = slotWaiters.get(key)
+      const at = list?.indexOf(wake) ?? -1
+      if (list && at >= 0) list.splice(at, 1)
+      resolve(false)
+    }, timeoutMs)
+    timer.unref?.()
+
+    queue.push(wake)
+    slotWaiters.set(key, queue)
+  })
+}
+
+export function releaseSlot(key: string) {
+  const next = slotWaiters.get(key)?.shift()
+  if (next) {
+    // Hand the slot to the next waiter rather than freeing and re-taking it.
+    next()
+    return
+  }
+  if (slotWaiters.get(key)?.length === 0) slotWaiters.delete(key)
+
+  const used = slots.get(key) ?? 0
+  if (used <= 1) slots.delete(key)
+  else slots.set(key, used - 1)
+}
+
+export function openStreams(): number {
+  let total = 0
+  for (const count of slots.values()) total += count
+  return total
+}
+
+/* ── circuit breaker ───────────────────────────────────────────────── */
+
+/**
+ * When a site starts refusing, asking harder makes it worse.
+ *
+ * A booru that is rate limiting answers 429 or 503 quickly, which means the
+ * token bucket happily keeps feeding it requests — fast failures do not slow
+ * anything down. Left alone, a throttle escalates into a ban, and every visitor
+ * waits on a request that was never going to succeed.
+ *
+ * So after `THRESHOLD` consecutive failures the circuit opens and further calls
+ * fail instantly from cache instead. After `COOLDOWN` it half-opens: exactly one
+ * request is allowed through as a probe. That probe succeeding closes the
+ * circuit; failing re-opens it with a longer cooldown, up to a ceiling.
+ */
+interface Breaker {
+  failures: number
+  openedAt: number
+  cooldown: number
+  probing: boolean
+}
+
+const breakers = (store.__all34Breakers ??= new Map<string, Breaker>())
+
+const THRESHOLD = Number(process.env.BOORU_BREAKER_THRESHOLD ?? 5)
+const BASE_COOLDOWN = 15_000
+const MAX_COOLDOWN = 5 * 60_000
+
+export class CircuitOpenError extends Error {
+  readonly status = 503
+  constructor(booru: string, seconds: number) {
+    super(`${booru} is not responding. Pausing requests to it for ${seconds}s.`)
+    this.name = 'CircuitOpenError'
+  }
+}
+
+/** Throws when the circuit is open. Call before every upstream request. */
+export function guard(booru: BooruId) {
+  const breaker = breakers.get(booru)
+  if (!breaker || breaker.failures < THRESHOLD) return
+
+  const waited = Date.now() - breaker.openedAt
+  if (waited < breaker.cooldown) {
+    throw new CircuitOpenError(booru, Math.ceil((breaker.cooldown - waited) / 1000))
+  }
+
+  // Cooldown elapsed: let exactly one request through to test the water.
+  if (breaker.probing) {
+    throw new CircuitOpenError(booru, Math.ceil(breaker.cooldown / 1000))
+  }
+  breaker.probing = true
+}
+
+export function recordSuccess(booru: BooruId) {
+  if (breakers.has(booru)) breakers.delete(booru)
+}
+
+export function recordFailure(booru: BooruId) {
+  const breaker = breakers.get(booru) ?? { failures: 0, openedAt: 0, cooldown: BASE_COOLDOWN, probing: false }
+  breaker.failures++
+  breaker.probing = false
+
+  if (breaker.failures >= THRESHOLD) {
+    // Each failed probe doubles the wait, so a site that is down for an hour is
+    // asked twelve times rather than two hundred.
+    breaker.cooldown = breaker.openedAt === 0 ? BASE_COOLDOWN : Math.min(breaker.cooldown * 2, MAX_COOLDOWN)
+    breaker.openedAt = Date.now()
+  }
+
+  breakers.set(booru, breaker)
+}
+
+/** Which sites are currently cut off, and for how much longer. */
+export function openCircuits(): Record<string, number> {
+  const out: Record<string, number> = {}
+  const now = Date.now()
+  for (const [id, breaker] of breakers) {
+    if (breaker.failures < THRESHOLD) continue
+    const left = Math.ceil((breaker.openedAt + breaker.cooldown - now) / 1000)
+    if (left > 0) out[id] = left
+  }
+  return out
 }

@@ -24,6 +24,26 @@ export default function SettingsDialog({ onClose }: { onClose: () => void }) {
   const [proxyDraft, setProxyDraft] = useState(settings.proxyUrl)
   const [reveal, setReveal] = useState<BooruId | null>(null)
 
+  // Escape closes it too. On desktop that is reflex; on a phone it costs
+  // nothing and the back-gesture equivalent is handled by the toggle in the bar.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  // Lock the page behind the sheet: on a phone the backdrop is the whole screen,
+  // and a feed scrolling underneath a sheet is the classic mobile-web tell.
+  useEffect(() => {
+    const previous = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.body.style.overflow = previous
+    }
+  }, [])
+
   useEffect(() => {
     let cancelled = false
     fetch('/api/status')
@@ -50,7 +70,13 @@ export default function SettingsDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="dialog-backdrop" onMouseDown={onClose}>
-      <div className="dialog settings" onMouseDown={(event) => event.stopPropagation()}>
+      <div
+        className="dialog settings"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Settings"
+        onMouseDown={(event) => event.stopPropagation()}
+      >
         <div className="settings-head">
           <h2 className="dialog-title">Settings</h2>
           <button type="button" className="btn btn-secondary btn-icon" onClick={onClose} aria-label="Close settings">

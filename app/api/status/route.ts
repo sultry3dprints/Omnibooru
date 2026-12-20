@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { credentialStatus } from '@/lib/booru-server'
 import { cache } from '@/lib/cache'
-import { outboundQueues } from '@/lib/rate-limit'
+import { openCircuits, openStreams, outboundQueues } from '@/lib/rate-limit'
 
 export const runtime = 'nodejs'
 
@@ -29,6 +29,12 @@ export async function GET() {
         hitRate: served > 0 ? Number((((stats.hits + stats.stale) / served) * 100).toFixed(1)) : 0,
       },
       upstreamQueues: outboundQueues(),
+      // Sites currently cut off, with seconds until the next probe. Anything
+      // listed here is failing; anything persistently listed needs looking at.
+      openCircuits: openCircuits(),
+      // Proxied media streams in flight. Climbing toward BOORU_TOTAL_STREAMS
+      // means the box is saturated, not that the sites are slow.
+      openStreams: openStreams(),
     },
     { headers: { 'Cache-Control': 'no-store' } },
   )

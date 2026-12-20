@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import PostCard from './PostCard'
 import { FEED_WIDTHS, GRID_GAPS, GRID_RATIOS, cardRatio, type Settings } from '@/lib/settings'
 import type { BooruPost } from '@/lib/types'
@@ -53,18 +53,34 @@ export default function MasonryGrid({
   const bounds = cap ? { maxWidth: `${cap}px`, marginInline: 'auto' } : undefined
 
   const ref = useRef<HTMLDivElement | null>(null)
-  const [columnWidth, setColumnWidth] = useState(320)
+  // 0 = not measured yet. Cards are not rendered until it is, so no image is
+  // ever requested at a guessed width and then re-requested at the real one —
+  // that swap was the visible flicker.
+  const [columnWidth, setColumnWidth] = useState(0)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const node = ref.current
     if (!node) return
-    const observer = new ResizeObserver((entries) => {
-      const width = entries[0]?.contentRect.width ?? 0
-      if (width > 0) setColumnWidth(Math.round((width - GAP_PX[gap] * (columns - 1)) / columns))
-    })
+
+    // Quantised and ratcheted: the requested resolution only changes when the
+    // column grows past a 160px step. A scrollbar appearing as the first page
+    // fills in, or a few pixels of resize, no longer reloads every image.
+    let max = 0
+    const measure = (width: number) => {
+      if (width <= 0) return
+      const raw = (width - GAP_PX[gap] * (columns - 1)) / columns
+      const stepped = Math.ceil(raw / 160) * 160
+      if (stepped > max) {
+        max = stepped
+        setColumnWidth(stepped)
+      }
+    }
+
+    measure(node.getBoundingClientRect().width)
+    const observer = new ResizeObserver((entries) => measure(entries[0]?.contentRect.width ?? 0))
     observer.observe(node)
     return () => observer.disconnect()
-  }, [columns, gap])
+  }, [columns, gap, width])
 
   const shared = {
     proxyMedia,
@@ -75,6 +91,8 @@ export default function MasonryGrid({
     fit,
   }
 
+  const ready = columnWidth > 0
+
   if (uniform) {
     return (
       <div
@@ -82,7 +100,7 @@ export default function MasonryGrid({
         ref={ref}
         style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, gap: GRID_GAPS[gap], ...bounds }}
       >
-        {posts.map((post, index) => (
+        {ready && posts.map((post, index) => (
           <PostCard
             key={`${post.booru}:${post.id}`}
             post={post}
@@ -101,7 +119,7 @@ export default function MasonryGrid({
       ref={ref}
       style={{ gap: GRID_GAPS[gap], ...bounds }}
     >
-      {buckets?.map((bucket, columnIndex) => (
+      {ready && buckets?.map((bucket, columnIndex) => (
         <div className="masonry-col" key={columnIndex} style={{ gap: GRID_GAPS[gap] }}>
           {bucket.map(({ post, index }) => (
             <PostCard

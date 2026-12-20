@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { isBooruId } from '@/lib/boorus'
 import { BooruError, MAX_LIMIT, decodeCredentials, fetchPosts } from '@/lib/booru-server'
 import { cache, cacheKey } from '@/lib/cache'
-import { BusyError, allow, clientKey } from '@/lib/rate-limit'
+import { BusyError, CircuitOpenError, allow, clientKey } from '@/lib/rate-limit'
 
 export const runtime = 'nodejs'
 
@@ -99,7 +99,10 @@ export async function GET(request: NextRequest) {
       },
     })
   } catch (error) {
-    const status = error instanceof BooruError || error instanceof BusyError ? error.status : 500
+    const status =
+      error instanceof BooruError || error instanceof BusyError || error instanceof CircuitOpenError
+        ? error.status
+        : 500
     const message = error instanceof Error ? error.message : 'Unexpected error'
     return NextResponse.json({ error: message }, { status, headers: { 'Cache-Control': 'no-store' } })
   }

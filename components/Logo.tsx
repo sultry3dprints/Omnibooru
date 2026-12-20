@@ -44,7 +44,7 @@ export default function Logo({ size = 22 }: { size?: number }) {
       </svg>
 
       <span className="brand-word">
-        Omni<span className="brand-word-tail">booru</span>
+        All<span className="brand-word-tail">34</span>
       </span>
     </span>
   )
