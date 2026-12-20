@@ -21,8 +21,15 @@ import { useCallback, useEffect, useRef, useState } from 'react'
  * blank every card for a frame before the observer's first callback lands.
  */
 
-/** How far outside the viewport a card keeps its pixels — roughly two screens. */
-const MARGIN = '1500px'
+/** How far outside the viewport a card keeps its pixels — roughly three screens. */
+const MARGIN = '2500px'
+
+/**
+ * A card must stay far away this long before its pixels are dropped. Without it,
+ * scrolling back and forth across the margin drops and re-decodes the same
+ * images over and over, which reads as flicker.
+ */
+const RETIRE_AFTER_MS = 4000
 
 const listeners = new WeakMap<Element, (near: boolean) => void>()
 let shared: IntersectionObserver | null = null
@@ -43,8 +50,19 @@ function observer(): IntersectionObserver | null {
 }
 
 export function useNearViewport(): [(node: HTMLElement | null) => void, boolean] {
-  const [near, setNear] = useState(true)
+  const [near, setNearState] = useState(true)
   const current = useRef<HTMLElement | null>(null)
+  const retire = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  // Coming near is immediate; going far is delayed and cancelled by a return.
+  const setNear = useCallback((value: boolean) => {
+    if (retire.current) {
+      clearTimeout(retire.current)
+      retire.current = null
+    }
+    if (value) setNearState(true)
+    else retire.current = setTimeout(() => setNearState(false), RETIRE_AFTER_MS)
+  }, [])
 
   const ref = useCallback((node: HTMLElement | null) => {
     const previous = current.current
@@ -58,10 +76,11 @@ export function useNearViewport(): [(node: HTMLElement | null) => void, boolean]
 
     listeners.set(node, setNear)
     observer()?.observe(node)
-  }, [])
+  }, [setNear])
 
   useEffect(
     () => () => {
+      if (retire.current) clearTimeout(retire.current)
       const node = current.current
       if (!node) return
       listeners.delete(node)

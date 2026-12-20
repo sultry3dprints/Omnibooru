@@ -11,10 +11,12 @@ interface Props {
   sort: SortKey
   kinds: MediaKind[]
   status: string
+  /** Reflected on the gear so it reads as a toggle, not a one-way door. */
+  settingsOpen: boolean
   onSourcesChange: (sources: BooruId[]) => void
   onSortChange: (sort: SortKey) => void
   onKindsChange: (kinds: MediaKind[]) => void
-  onOpenSettings: () => void
+  onToggleSettings: () => void
 }
 
 /**
@@ -27,10 +29,11 @@ export default function Header({
   sort,
   kinds,
   status,
+  settingsOpen,
   onSourcesChange,
   onSortChange,
   onKindsChange,
-  onOpenSettings,
+  onToggleSettings,
 }: Props) {
   const available = BOORU_GROUPS.flatMap((group) => group.boorus).filter((meta) => !sources.includes(meta.id))
 
@@ -146,8 +149,14 @@ export default function Header({
 
           <span className="topbar-status text-muted">{status}</span>
 
-          <button type="button" className="btn btn-secondary btn-icon" onClick={onOpenSettings} aria-label="Settings">
-            <Gear size={17} />
+          <button
+            type="button"
+            className={settingsOpen ? 'btn btn-primary btn-icon' : 'btn btn-secondary btn-icon'}
+            onClick={onToggleSettings}
+            aria-label={settingsOpen ? 'Close settings' : 'Settings'}
+            aria-expanded={settingsOpen}
+          >
+            <Gear size={17} weight={settingsOpen ? 'fill' : 'regular'} />
           </button>
         </div>
       </div>

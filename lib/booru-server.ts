@@ -18,7 +18,7 @@
  */
 
 import { BOORUS, type BooruFlavor, type BooruId } from './boorus'
-import { acquire } from './rate-limit'
+import { acquire, guard, recordFailure, recordSuccess } from './rate-limit'
 import type { BooruPost, MediaKind, PostsResponse } from './types'
 
 type Raw = Record<string, unknown>
@@ -30,18 +30,36 @@ type Raw = Record<string, unknown>
  * rather than block the IP.
  */
 const CONTACT = process.env.BOORU_CONTACT?.trim()
-const USER_AGENT = `Omnibooru/1.0 (self-hosted booru viewer${CONTACT ? `; ${CONTACT}` : ''})`
+const USER_AGENT = `All34/1.0 (self-hosted booru viewer${CONTACT ? `; ${CONTACT}` : ''})`
 
 /**
- * Every upstream request goes through here, so the per-site token bucket in
- * lib/rate-limit.ts is impossible to bypass by accident. Callers see a normal
- * fetch that occasionally takes a moment longer to start.
+ * Every upstream request goes through here, so the per-site token bucket and
+ * the circuit breaker in lib/rate-limit.ts are impossible to bypass by accident.
+ *
+ * The breaker matters more than it looks. A site that is throttling answers 429
+ * *quickly*, so fast failures never slow the bucket down — it happily keeps
+ * feeding requests to something that is already telling us to stop, which is how
+ * a temporary throttle escalates into a ban. A 5xx or a 429 counts as a failure;
+ * a 404 does not, because that is a real answer to a real question.
  */
 async function upstreamFetch(booru: BooruId, url: string, init: RequestInit): Promise<Response> {
+  guard(booru)
   await acquire(booru)
-  // Our own cache (lib/cache.ts) owns TTLs; Next's fetch cache would only add a
-  // second, invisible layer with different rules.
-  return fetch(url, { ...init, cache: 'no-store' })
+
+  let res: Response
+  try {
+    // Our own cache (lib/cache.ts) owns TTLs; Next's fetch cache would only add a
+    // second, invisible layer with different rules.
+    res = await fetch(url, { ...init, cache: 'no-store' })
+  } catch (error) {
+    recordFailure(booru)
+    throw error
+  }
+
+  if (res.status === 429 || res.status >= 500) recordFailure(booru)
+  else recordSuccess(booru)
+
+  return res
 }
 const VIDEO_RE = /\.(mp4|webm|m4v|mov)(\?|$)/i
 const GIF_RE = /\.gif(\?|$)/i

@@ -193,9 +193,9 @@ class AnswerCache {
  * One instance per process, parked on globalThis so Next's dev-mode module
  * reloads do not quietly start a second empty cache next to the warm one.
  */
-const store = globalThis as typeof globalThis & { __omniCache?: AnswerCache }
+const store = globalThis as typeof globalThis & { __all34Cache?: AnswerCache }
 
-export const cache: AnswerCache = (store.__omniCache ??= (() => {
+export const cache: AnswerCache = (store.__all34Cache ??= (() => {
   const created = new AnswerCache()
   void created.restore()
 

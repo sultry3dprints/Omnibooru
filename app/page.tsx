@@ -5,10 +5,13 @@ import { ArrowClockwise, ArrowSquareOut } from '@phosphor-icons/react/dist/ssr'
 import AgeGate from '@/components/AgeGate'
 import Header from '@/components/Header'
 import MasonryGrid from '@/components/MasonryGrid'
+import MobileFilters from '@/components/MobileFilters'
 import PostViewer from '@/components/PostViewer'
 import SearchBar from '@/components/SearchBar'
 import SettingsDialog from '@/components/SettingsDialog'
 import SourceBar from '@/components/SourceBar'
+import MediaRetryBar from '@/components/MediaRetryBar'
+import SiteFooter from '@/components/SiteFooter'
 import { BOORUS, buildTagQuery, parseTags, type BooruId, type SortKey } from '@/lib/boorus'
 import { dedupe } from '@/lib/dedupe'
 import { useSettings } from '@/lib/settings'
@@ -274,7 +277,8 @@ export default function HomePage() {
         kinds={kinds}
         onSortChange={setSort}
         onKindsChange={(next) => update({ mediaKinds: next })}
-        onOpenSettings={() => setSettingsOpen(true)}
+        onToggleSettings={() => setSettingsOpen((open) => !open)}
+        settingsOpen={settingsOpen}
         status={status}
       />
 
@@ -295,6 +299,14 @@ export default function HomePage() {
         onSiteSubmit={(booru) => addSite(booru, parseTags(siteDrafts[booru] ?? ''))}
         onCommit={commit}
         onSiteCommit={commitSite}
+      />
+
+      <MobileFilters
+        sort={sort}
+        kinds={settings.mediaKinds}
+        status={status}
+        onSortChange={setSort}
+        onKindsChange={(next) => update({ mediaKinds: next })}
       />
 
       <SourceBar
@@ -399,6 +411,10 @@ export default function HomePage() {
           )}
         </div>
       </main>
+
+      <SiteFooter />
+
+      <MediaRetryBar />
 
       {open && (
         <PostViewer

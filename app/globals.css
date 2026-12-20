@@ -1,4 +1,4 @@
-/* Omnibooru — Nocturne design system tokens + components, then the app layer.
+/* All34 — Nocturne design system tokens + components, then the app layer.
    The token block is vendored from the design system; retune values here. */
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 
@@ -296,7 +296,7 @@ textarea.input { min-height: 90px; resize: vertical; }
 
 
 /* ══════════════════════════════════════════════════════════════════════════
-   App layer — Omnibooru. Everything here is built from the tokens above:
+   App layer — All34. Everything here is built from the tokens above:
    no new hexes, no new spacing values.
    ══════════════════════════════════════════════════════════════════════ */
 
@@ -614,6 +614,121 @@ input[type='range'] { width: 100%; accent-color: var(--color-accent); }
   .persite { grid-template-columns: 1fr; }
 }
 
+/* ── Phone ───────────────────────────────────────────────────────────────────
+   Not a shrunken desktop. The bar carries one job — search — and everything that
+   only matters while judging results (sort, file types, the running count) moves
+   out of it. Nothing is removed; it is reordered by how often a thumb reaches
+   for it. */
+@media (max-width: 720px) {
+  .topbar-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: 'brand chips gear';
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+  }
+  .brand { grid-area: brand; padding-right: 0; gap: var(--space-2); }
+  /* The wordmark is the least useful thing on a 360px bar — the mark alone
+     still identifies the app and still returns you to the top. */
+  .brand-word { display: none; }
+
+  /* Site chips scroll sideways rather than wrapping into a second row that
+     pushes the feed down the screen. */
+  .source-chips {
+    grid-area: chips;
+    flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    margin-inline: calc(var(--space-1) * -1); padding-inline: var(--space-1);
+  }
+  .source-chips::-webkit-scrollbar { display: none; }
+  .source-chip { flex: 0 0 auto; }
+  /* The blurb is for deciding which sites to add — a decision made once, on the
+     Sites page, not while scrolling a feed. */
+  .source-chip-blurb { display: none; }
+  .source-add { flex: 0 0 auto; }
+
+  .topbar-right {
+    grid-area: gear;
+    display: contents;
+  }
+  /* Sort and file type are settings, not navigation: they belong under the
+     search field where the thumb already is, not in a cramped header. */
+  .topbar-right .seg { display: none; }
+  .topbar-status { display: none; }
+  .topbar-right .btn-icon { grid-area: gear; }
+
+  /* One field, full width, at a size iOS will not zoom into on focus. */
+  .searchbar { padding-block: var(--space-3); }
+  .searchbar-row { flex-wrap: wrap; }
+  .searchbar-input { min-width: 0; flex: 1 1 100%; }
+  .suggest .input { font-size: 16px; min-height: 44px; }
+  .searchbar-row .btn { min-height: 44px; }
+
+  /* Comfortable tap targets throughout — 44px is the floor, not a nicety. */
+  .btn { min-height: 40px; }
+  .btn-icon { min-width: 40px; }
+  .seg-opt { min-height: 36px; padding-inline: var(--space-3); }
+
+  .sourcebar { padding-bottom: var(--space-3); }
+  .sourcebar-row { gap: var(--space-2) var(--space-3); }
+
+  /* The settings dialog becomes a bottom sheet: it arrives from the thumb's end
+     of the screen, and its own controls stay reachable. */
+  .dialog-backdrop { align-items: flex-end; padding: 0; }
+  .settings {
+    width: 100%; max-width: none;
+    max-height: 88vh;
+    border-radius: var(--radius-md) var(--radius-md) 0 0;
+    padding: var(--space-4);
+  }
+  .settings-head {
+    position: sticky; top: 0; z-index: 2;
+    margin: calc(var(--space-4) * -1) calc(var(--space-4) * -1) 0;
+    padding: var(--space-4);
+    background: var(--color-surface);
+  }
+  /* A grab handle above the title — the affordance that says "drag or tap away
+     to dismiss" without a line of copy. */
+  .settings-head::before {
+    content: ''; position: absolute; top: 7px; left: 50%;
+    width: 34px; height: 4px; transform: translateX(-50%);
+    border-radius: 2px; background: var(--color-neutral-700);
+  }
+  .optlist { gap: var(--space-1); }
+  .opt { padding: var(--space-3) var(--space-2); }
+
+  /* Viewer: the image gets the screen, its details tuck underneath. */
+  .viewer-side { max-height: 40vh; }
+  .viewer-actions { flex-wrap: wrap; }
+  .viewer-actions .btn { flex: 1 1 auto; min-height: 44px; }
+
+  .sitefoot { padding: var(--space-5) var(--space-4) var(--space-6); }
+}
+
+/* Sort + file types, phone only — the desktop header's copies are hidden at the
+   same breakpoint, so exactly one set is ever visible. */
+.mfilters { display: none; }
+@media (max-width: 720px) {
+  .mfilters {
+    display: flex; flex-direction: column; gap: var(--space-2);
+    padding: 0 var(--space-4) var(--space-3);
+  }
+  .mfilters-row {
+    display: flex; gap: var(--space-2);
+    overflow-x: auto; scrollbar-width: none;
+    margin-inline: calc(var(--space-1) * -1); padding-inline: var(--space-1);
+  }
+  .mfilters-row::-webkit-scrollbar { display: none; }
+  .mfilters-row .seg { flex: 0 0 auto; }
+  .mfilters-status { font-size: 11px; }
+}
+
+/* Landscape phones: the bottom sheet would leave almost nothing visible. */
+@media (max-height: 480px) and (max-width: 900px) {
+  .settings { max-height: 94vh; }
+}
+
 /* — tag autocomplete — */
 .suggest { position: relative; display: block; }
 .suggest .input { width: 100%; padding-left: 32px; min-height: 38px; }
@@ -731,3 +846,102 @@ input[type='range'] { width: 100%; accent-color: var(--color-accent); }
 .opt-label { font-size: 13px; }
 .opt-hint { font-size: 11px; line-height: 1.45; text-wrap: pretty; }
 
+
+
+/* ── Indexable content pages (/sites, /sites/[booru]) ────────────────────────
+   Text-only, server-rendered, no booru imagery: the pages meant to rank. Held to
+   a reading measure rather than the feed's full width. */
+.page {
+  max-width: 720px; margin-inline: auto;
+  padding: var(--space-8) var(--space-6) var(--space-10);
+  display: flex; flex-direction: column; gap: var(--space-8);
+}
+.page h1 {
+  font-family: var(--font-heading); font-weight: var(--font-heading-weight);
+  font-size: 34px; line-height: 1.15; letter-spacing: -0.02em;
+  margin: 0; text-wrap: balance;
+}
+.page h2 {
+  font-family: var(--font-heading); font-weight: var(--font-heading-weight);
+  font-size: 19px; letter-spacing: -0.01em; margin: 0 0 var(--space-3);
+}
+.page-head { display: flex; flex-direction: column; gap: var(--space-3); }
+.page-lede { font-size: 16px; line-height: 1.65; color: var(--color-neutral-200); margin: 0; text-wrap: pretty; }
+.page-body { font-size: 15px; line-height: 1.7; color: var(--color-neutral-300); margin: 0; text-wrap: pretty; }
+.page-section { display: flex; flex-direction: column; }
+
+.crumbs {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2);
+  font-size: 12px; color: var(--color-neutral-400);
+}
+.crumbs a { color: var(--color-neutral-300); text-decoration: none; }
+.crumbs a:hover { color: var(--color-accent-200); }
+
+.page-list {
+  display: flex; flex-direction: column; gap: var(--space-3);
+  margin: 0; padding: 0; list-style: none;
+}
+.page-list li { font-size: 14px; line-height: 1.6; color: var(--color-neutral-300); }
+.page-list strong { color: var(--color-text); font-weight: 500; }
+
+/* Definition list as a two-column fact table, collapsing on narrow screens. */
+.factlist { display: flex; flex-direction: column; gap: 0; margin: 0; }
+.fact {
+  display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: var(--space-4);
+  padding: var(--space-3) 0; border-top: 1px solid var(--color-divider);
+}
+.fact:last-child { border-bottom: 1px solid var(--color-divider); }
+.fact dt { font-size: 13px; color: var(--color-neutral-400); }
+.fact dd { font-size: 14px; line-height: 1.6; color: var(--color-text); margin: 0; }
+
+.site-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: var(--space-3); }
+.site-card { text-decoration: none; color: inherit; transition: box-shadow 120ms ease; }
+.site-card:hover { box-shadow: var(--shadow-md); }
+.site-card:hover .card-title { color: var(--color-accent-200); }
+.site-card:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+
+.page-cta { flex-direction: row; flex-wrap: wrap; gap: var(--space-3); }
+
+/* Footer on the app itself — the internal links that let a crawler reach the
+   content pages at all. An orphaned page is an unindexed page. */
+.sitefoot {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4);
+  padding: var(--space-6) var(--space-8) var(--space-8);
+  border-top: 1px solid var(--color-divider); margin-top: var(--space-8);
+  font-size: 12px; color: var(--color-neutral-400);
+}
+.sitefoot a { color: var(--color-neutral-300); text-decoration: none; }
+.sitefoot a:hover { color: var(--color-accent-200); }
+.sitefoot-sites { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
+
+@media (max-width: 640px) {
+  .page { padding: var(--space-6) var(--space-4) var(--space-8); }
+  .page h1 { font-size: 27px; }
+  .fact { grid-template-columns: 1fr; gap: var(--space-1); }
+}
+
+
+/* Grid image that gave up after its automatic retries. */
+.thumb-failed {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: var(--space-3); min-height: 120px; cursor: default;
+  background: var(--color-surface); box-shadow: inset 0 0 0 1px var(--color-divider);
+}
+.thumb-failed-text { font-size: 12px; color: var(--color-neutral-300); }
+.thumb-failed-actions { display: flex; gap: var(--space-2); }
+
+/* "N images didn't load · Retry all" */
+.retrybar {
+  position: fixed; left: 50%; bottom: var(--space-6); transform: translateX(-50%); z-index: 30;
+  display: flex; align-items: center; gap: var(--space-4);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border-radius: var(--radius-md); background: var(--color-surface); box-shadow: var(--shadow-lg);
+  font-size: 13px; color: var(--color-text); white-space: nowrap;
+}
+
+/* Cards hold a quiet surface while the image decodes, then the image fades in
+   over it — no transparent flash, no jump. */
+.thumb { background: var(--color-surface); }
+.thumb img { opacity: 0; transition: opacity 180ms ease-out; }
+.thumb img[data-loaded="true"] { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .thumb img { transition: none; } }

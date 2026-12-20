@@ -15,7 +15,7 @@ export default function AgeGate({ onConfirm }: { onConfirm: () => void }) {
         <h1 className="gate-title">This site shows unfiltered booru content.</h1>
 
         <p className="gate-body text-muted">
-          Omnibooru shows results straight from twelve booru sites with no rating filter applied. They can include
+          All34 shows results straight from twelve booru sites with no rating filter applied. They can include
           explicit material. Continue only if you are 18 or older and it is legal for you to view this where you are.
         </p>
 

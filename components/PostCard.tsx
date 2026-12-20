@@ -1,9 +1,10 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import { FilmSlate } from '@phosphor-icons/react/dist/ssr'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ArrowClockwise, FilmSlate } from '@phosphor-icons/react/dist/ssr'
 import { gridSrc, mediaSrc, type Settings } from '@/lib/settings'
 import { BOORUS } from '@/lib/boorus'
+import { clearFailed, markFailed, useRetryGeneration } from '@/lib/mediaRetry'
 import { useNearViewport } from '@/lib/useNearViewport'
 import type { BooruPost } from '@/lib/types'
 
@@ -44,17 +45,103 @@ export default function PostCard({
   // moves. See lib/useNearViewport.ts.
   const [cardRef, near] = useNearViewport()
 
-  // If a source is refused (403 referer check, or the optimiser choking on an
-  // odd file), fall back to the plain proxied file once.
-  const [fallback, setFallback] = useState(false)
-  // The fallback deliberately drops to the proxy: a direct CDN request that was
-  // refused will not start working on retry.
-  const src = fallback
-    ? mediaSrc(post.previewUrl || post.sampleUrl, true)
-    : gridSrc(post, quality, columnWidth, proxyMedia)
-  useEffect(() => setFallback(false), [post.id, quality, proxyMedia])
+  /**
+   * Load ladder: the chosen source, then the plain proxied preview, retried a
+   * few times with growing gaps, then a visible "failed" state with a button.
+   *
+   * A 429 is a "not now", not a "never" — Gelbooru's image hosts throttle a
+   * burst of requests from one server, which is why the same post loads fine on
+   * its own in the viewer. Waiting and asking again is the right response.
+   */
+  const key = `${post.booru}:${post.id}`
+  const [stage, setStage] = useState<'primary' | 'fallback' | 'failed'>('primary')
+  const [auto, setAuto] = useState(0)
+  const [tries, setTries] = useState(0)
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  const onError = () => setFallback(true)
+  const src =
+    stage === 'primary'
+      ? gridSrc(post, quality, columnWidth, proxyMedia)
+      : // The query string is ignored by /api/media; it only stops the browser
+        // reusing the failed response from its own cache.
+        `${mediaSrc(post.previewUrl || post.sampleUrl, true)}${tries > 0 ? `?r=${tries}` : ''}`
+
+  const retry = useCallback(() => {
+    if (timer.current) clearTimeout(timer.current)
+    clearFailed(key)
+    setStage('fallback')
+    setAuto(0)
+    setTries((t) => t + 1)
+  }, [key])
+
+  useEffect(() => {
+    setStage('primary')
+    setAuto(0)
+  }, [post.id, quality, proxyMedia])
+
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current)
+      clearFailed(key)
+    },
+    [key],
+  )
+
+  // "Retry all" from the page bar.
+  const generation = useRetryGeneration()
+  const seenGeneration = useRef(generation)
+  useEffect(() => {
+    if (generation === seenGeneration.current) return
+    seenGeneration.current = generation
+    if (stage === 'failed') retry()
+  }, [generation, stage, retry])
+
+  const onError = () => {
+    if (stage === 'primary') {
+      setStage('fallback')
+      return
+    }
+    if (auto < 3) {
+      // 1.5 s, 3 s, 6 s — long enough for a throttle window to pass.
+      timer.current = setTimeout(() => {
+        setAuto((a) => a + 1)
+        setTries((t) => t + 1)
+      }, 1500 * 2 ** auto)
+      return
+    }
+    setStage('failed')
+    markFailed(key)
+  }
+
+  // Fade in once decoded, over the card's own surface colour, so an arriving
+  // image never flashes from transparent.
+  const [loaded, setLoaded] = useState(false)
+  useEffect(() => setLoaded(false), [src])
+
+  const onLoad = () => {
+    setLoaded(true)
+    clearFailed(key)
+  }
+
+  if (stage === 'failed') {
+    return (
+      <div className="thumb thumb-failed" ref={cardRef} style={{ aspectRatio: ratio }}>
+        <span className="thumb-failed-text">Image didn&rsquo;t load</span>
+        <div className="thumb-failed-actions">
+          <button type="button" className="btn btn-primary" onClick={retry}>
+            <ArrowClockwise size={14} />
+            Retry
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={onOpen}>
+            Open
+          </button>
+        </div>
+        <span className="thumb-tags">
+          {showSource && <span className="badge badge-site">{BOORUS[post.booru].label}</span>}
+        </span>
+      </div>
+    )
+  }
 
   if (post.kind === 'video' && inlineVideo) {
     return (
@@ -92,6 +179,8 @@ export default function PostCard({
         decoding="async"
         referrerPolicy="no-referrer"
         onError={onError}
+        onLoad={onLoad}
+        data-loaded={loaded && near ? 'true' : 'false'}
         style={{ aspectRatio: ratio, objectFit: forcedRatio ? fit : undefined }}
       />
 

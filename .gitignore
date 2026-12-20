@@ -1,0 +1,25 @@
+node_modules
+.next
+out
+build
+.DS_Store
+*.pem
+
+# Local env files — never commit real credentials.
+.env*.local
+.env
+
+# Reference material and user uploads: not part of the app, and not built.
+uploads/
+
+# Answer-cache snapshot (lib/cache.ts)
+.cache/
+
+# Desktop build output — see DESKTOP.md
+src-tauri/target/
+src-tauri/resources/
+src-tauri/binaries/
+src-tauri/gen/
+
+npm-debug.log*
+yarn-error.log*
